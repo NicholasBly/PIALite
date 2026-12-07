@@ -2,7 +2,9 @@
 
 All notable changes to PIA Lite. Versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [0.9.13] - 2026-12-07
+
+One Windows tray fix; the guard is unchanged.
 
 ### Fixed
 - **Tray panel drawn with blank or missing parts at display scales like 125%** (Windows): the panel is now sized

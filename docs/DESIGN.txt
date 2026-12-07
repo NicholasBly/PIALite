@@ -543,3 +543,8 @@ What is protected, from what, and what is NOT claimed.
    checked; copy always kept in restore). Lock: /run/pialite-install/lock
    in a 0700 root folder. Tests: /tmp hidden + TMPDIR; ext4 loop image
    with commit=600 copied at the stop / mid-upgrade = power-cut states.
+   0.9.13: the panel is sized with the scale of the monitor under the
+   mouse (GetDpiForMonitor; GetDpiForSystem is fixed at sign-in), filled
+   in before show, so it needn't move once shown. Popup.repaint (bumped on
+   Moved/Resized/ScaleFactorChanged and after placement) changes a
+   full-size Rectangle so the partial software renderer redraws it all.
