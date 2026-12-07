@@ -2,6 +2,15 @@
 
 All notable changes to PIA Lite. Versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- **Tray panel drawn with blank or missing parts at display scales like 125%** (Windows): the panel is now sized
+  and placed for the scale of the monitor it opens on (it used the scale from sign-in, which is stale after a
+  scaling change and wrong on mixed-scale setups), with its content filled in before it shows. So it no longer
+  has to move once it is on screen. After any move, resize or scale change it is repainted in full: the software
+  renderer only redraws what changed, and Windows could drop the rest.
+
 ## [0.9.12] - 2026-11-13
 
 Fixes from the independent v0.9.11 review (V11-01 .. V11-06). Linux .tar.gz installer and its tests, plus one

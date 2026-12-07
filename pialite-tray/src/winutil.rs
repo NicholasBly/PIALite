@@ -53,9 +53,25 @@ mod imp {
         }
     }
 
-    /// Display scale (1.0 = 100%, 1.25 = 125% ...).
-    pub fn system_scale() -> f32 {
-        let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForSystem() };
+    /// Display scale (1.0 = 100%, 1.25 = 125% ...) of the monitor the mouse is
+    /// on, the one the panel opens on. Not the system scale: that one keeps its
+    /// value from sign-in, and each monitor can have its own.
+    pub fn monitor_scale() -> f32 {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTOPRIMARY};
+        use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForSystem, MDT_EFFECTIVE_DPI};
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let dpi = unsafe {
+            let mut pt = POINT { x: 0, y: 0 };
+            let (mut x, mut y) = (0u32, 0u32);
+            if GetCursorPos(&mut pt) != 0
+                && GetDpiForMonitor(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &mut x, &mut y) == 0
+            {
+                x
+            } else {
+                GetDpiForSystem()
+            }
+        };
         if dpi == 0 {
             1.0
         } else {
@@ -450,7 +466,7 @@ mod imp {
     pub fn work_area() -> (i32, i32, i32, i32) {
         (0, 0, 1920, 1080)
     }
-    pub fn system_scale() -> f32 {
+    pub fn monitor_scale() -> f32 {
         1.0
     }
     pub fn light_taskbar() -> bool {

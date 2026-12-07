@@ -114,9 +114,16 @@ export component Popup inherits Window {
     no-frame: true;
     always-on-top: true;
     width: 320px;
-    height: root.update-text != "" ? 542px : 500px;
+    height: root.panel-height;
     background: #2b2e39;
     forward-focus: keys;
+
+    // read by the tray to size and place the window before it is shown
+    out property <length> panel-height: root.update-text != "" ? 542px : 500px;
+    // Changing it repaints the whole panel. The software renderer otherwise
+    // redraws only what changed, and Windows can leave the rest blank after the
+    // window moves or its display scale changes.
+    in property <int> repaint: 0;
 
     in property <string> header-text: "...";
     in property <int> kind: 0;            // 0 unknown (grey), 1 connected (green), 2 busy (yellow), 3 disconnected (red)
@@ -145,6 +152,14 @@ export component Popup inherits Window {
     property <color> panel: #323644;
     property <color> panel-hover: #3b3f4e;
     property <color> muted: #8a90a0;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: Math.mod(root.repaint, 2) == 0 ? root.background : #2b2e3a; // the second colour can't be told apart
+    }
 
     keys := FocusScope {
         key-pressed(event) => {

@@ -812,13 +812,31 @@ fn wire_popup(p: &Popup) {
         hide_popup_later();
         do_update();
     });
-    // Close when you click anywhere else, like PIA's own popup.
-    p.window().on_winit_window_event(|_w, event| {
-        if let winit::event::WindowEvent::Focused(false) = event {
-            hide_popup_later();
+    // Close when you click anywhere else, like PIA's own popup. After a move,
+    // resize or display-scale change, repaint all of it: Windows may have
+    // dropped what was drawn before.
+    let weak = p.as_weak();
+    p.window().on_winit_window_event(move |_w, event| {
+        use winit::event::WindowEvent as E;
+        match event {
+            E::Focused(false) => hide_popup_later(),
+            E::Moved(_) | E::Resized(_) | E::ScaleFactorChanged { .. } => {
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(p) = weak.upgrade() {
+                        repaint_all(&p);
+                    }
+                });
+            }
+            _ => {}
         }
         EventResult::Propagate
     });
+}
+
+/// The next frame draws the whole panel, not only what changed.
+fn repaint_all(p: &Popup) {
+    p.set_repaint(p.get_repaint().wrapping_add(1));
 }
 
 fn place_popup(p: &Popup, width: i32, height: i32) {
@@ -835,7 +853,7 @@ fn place_popup(p: &Popup, width: i32, height: i32) {
         }
     }
     let (_left, _top, right, bottom) = winutil::work_area();
-    let margin = (10.0 * winutil::system_scale()) as i32;
+    let margin = (10.0 * winutil::monitor_scale()) as i32;
     p.window().set_position(slint::PhysicalPosition::new(right - width - margin, bottom - height - margin));
 }
 
@@ -870,23 +888,29 @@ fn toggle_popup() {
         }
     };
     wire_popup(&p);
-    let scale = winutil::system_scale();
-    place_popup(&p, (320.0 * scale) as i32, (500.0 * scale) as i32);
-    if let Err(e) = p.show() {
-        log(&format!("could not show panel: {e}"));
-        return;
-    }
+    // Fill it in first, so its size is final, then open it right where it
+    // belongs, sized for the scale of the monitor it opens on: moving or
+    // resizing it once it shows can leave parts of it blank on Windows.
     let weak = p.as_weak();
     with_app(|app| {
-        app.popup = Some(p);
+        app.popup = Some(p.clone_strong());
         app.list_key.clear();
         app.refresh();
     });
-    // Once the window really exists: fix the position using its real size and give it focus.
+    let scale = winutil::monitor_scale();
+    place_popup(&p, (320.0 * scale).round() as i32, (p.get_panel_height() * scale).round() as i32);
+    if let Err(e) = p.show() {
+        log(&format!("could not show panel: {e}"));
+        with_app(|app| app.popup = None);
+        return;
+    }
+    // Once the window really exists: correct the position from its real size,
+    // draw all of it once more and give it focus.
     slint::Timer::single_shot(Duration::from_millis(40), move || {
         if let Some(p) = weak.upgrade() {
             let size = p.window().size();
             place_popup(&p, size.width as i32, size.height as i32);
+            repaint_all(&p);
             p.window().with_winit_window(|w| w.focus_window());
         }
     });
@@ -1259,6 +1283,56 @@ mod tests {
         assert_eq!(check_title(Done, Some(&newer)), "Check for updates", "the Install line above says which version");
         assert_eq!(check_title(Failed, None), "Check for updates (last check failed)");
         assert!(!check_title(Failed, Some(&newer)).contains("up to date"));
+    }
+}
+
+#[cfg(test)]
+mod repaint {
+    //! The panel at 125%, drawn the way Windows draws it: into a reused buffer,
+    //! where only what changed is redrawn.
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
+    use slint::platform::{Platform, WindowAdapter, WindowEvent};
+    use slint::ComponentHandle;
+    use std::rc::Rc;
+
+    struct TestPlatform(Rc<MinimalSoftwareWindow>);
+    impl Platform for TestPlatform {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    #[test]
+    fn repaint_all_redraws_the_whole_panel() {
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+        slint::platform::set_platform(Box::new(TestPlatform(window.clone()))).unwrap();
+        window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.25 });
+        let p = crate::Popup::new().unwrap();
+        let (w, h) = (400usize, (p.get_panel_height() * 1.25).round() as usize);
+        assert_eq!(h, 625);
+        window.set_size(slint::PhysicalSize::new(w as u32, h as u32));
+        p.show().unwrap();
+        let mut buf = vec![PremultipliedRgbaColor::default(); w * h];
+        let mut frame = || {
+            let mut drawn = None;
+            window.draw_if_needed(|r| drawn = Some(r.render(&mut buf, w)));
+            drawn.map(|r| (r.bounding_box_origin(), r.bounding_box_size()))
+        };
+        let full = Some((slint::PhysicalPosition::new(0, 0), slint::PhysicalSize::new(w as u32, h as u32)));
+        assert_eq!(frame(), full, "first frame");
+        // a small change redraws only itself
+        p.set_vpn_ip("151.0.0.1".into());
+        let part = frame().expect("the change is drawn");
+        assert!(part.1.width < w as u32 && part.1.height < h as u32, "only the IP: {part:?}");
+        // after a move or scale change: all of it, twice in a row
+        super::repaint_all(&p);
+        assert_eq!(frame(), full, "repaint_all");
+        super::repaint_all(&p);
+        assert_eq!(frame(), full, "repaint_all again");
+        // the extra update line makes the panel taller
+        p.set_update_text("Update available".into());
+        assert_eq!(p.get_panel_height(), 542.0);
+        p.hide().unwrap();
     }
 }
 
